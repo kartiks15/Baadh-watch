@@ -23,7 +23,7 @@ from scipy.spatial import cKDTree
 from shapely.geometry import LineString, Point
 
 from pipeline import sitrep, terrain
-from pipeline.config import LLM_PROVIDER, MODELS, OHSOME_API_KEY, ROOT, RUNS, SH_CLIENT_ID, run_id
+from pipeline.config import LLM_PROVIDER, MODELS, OHSOME_API_KEY, READ_ONLY, ROOT, RUNS, SH_CLIENT_ID, run_id
 from pipeline.model import WaterModel
 from pipeline.run import CANCELLED, Run
 
@@ -53,6 +53,9 @@ SERVED = {".geojson": "application/geo+json", ".png": "image/png", ".csv": "text
           ".tif": "image/tiff"}
 CASE_STUDY = {"name": "Bhote Koshi–Trishuli debris flood (EMSR927)", "bbox": [84.93, 27.78, 85.45, 28.30],
               "event_date": "2026-08-26"}
+READ_ONLY_MESSAGE = ("This public demo only shows saved runs. Open the case study or a run from History; "
+                     "to analyse a new area, run Baadhi Watch yourself (see the README).")
+_model_name = WaterModel().name  # loaded once: /api/health is called on every page load
 
 
 class RunRequest(BaseModel):
@@ -88,8 +91,8 @@ def _read(path: Path):
 def health():
     meta = _read(MODELS / "model_meta.json") or {}
     return {"sentinel_hub": bool(SH_CLIENT_ID), "ohsome": bool(OHSOME_API_KEY), "llm": bool(LLM_PROVIDER),
-            "llm_provider": LLM_PROVIDER,
-            "model": WaterModel().name,
+            "llm_provider": LLM_PROVIDER, "read_only": READ_ONLY,
+            "model": _model_name,
             "model_metrics": meta.get("metrics"), "case_study": CASE_STUDY}
 
 
@@ -117,6 +120,8 @@ def start_run(req: RunRequest):
         return {"id": rid, "status": "done"}
     if rid in _active and _active[rid].is_alive():
         return {"id": rid, "status": "running"}
+    if READ_ONLY:
+        raise HTTPException(403, READ_ONLY_MESSAGE)
     run = Run(req.bbox, req.event_date, req.res, req.event_time, use_s2=req.use_s2)
     run._save()
     CANCELLED.discard(rid)
@@ -144,6 +149,8 @@ def start_run(req: RunRequest):
 
 @app.post("/api/runs/{rid}/cancel")
 def cancel_run(rid: str):
+    if READ_ONLY:
+        raise HTTPException(403, READ_ONLY_MESSAGE)
     d = _run_dir(rid)
     st = _read(d / "run.json") or {}
     if rid in _active and _active[rid].is_alive():
@@ -157,6 +164,8 @@ def cancel_run(rid: str):
 
 @app.delete("/api/runs/{rid}")
 def delete_run(rid: str):
+    if READ_ONLY:
+        raise HTTPException(403, READ_ONLY_MESSAGE)
     d = _run_dir(rid)
     if rid in _active and _active[rid].is_alive():
         raise HTTPException(409, "This run is still active. Cancel it first.")

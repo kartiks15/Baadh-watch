@@ -35,6 +35,8 @@ OPENROUTER_MAX_TOKENS = int(os.getenv("OPENROUTER_MAX_TOKENS", "8000"))  # reaso
 # "anthropic" (direct API) or "openrouter"; picked automatically from whichever key is set
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "") or ("anthropic" if ANTHROPIC_API_KEY else
                                                   "openrouter" if OPENROUTER_API_KEY else "")
+# public demo server: visitors can open saved runs but not start, cancel or delete runs (see docs/DEPLOY_AWS_EC2.md)
+READ_ONLY = os.getenv("READ_ONLY", "").strip().lower() in ("1", "true", "yes")
 
 PIPELINE_VERSION = "0.3"
 
