@@ -14,6 +14,8 @@ It also provides a **one-page situation report in English and Nepali**, a **grou
 
 **New to the project?** [docs/PROJECT_GUIDE.md](docs/PROJECT_GUIDE.md) explains every part in plain language, with results, limitations, a 3-minute demo script and likely judge questions.
 
+**Hosting it?** [docs/DEPLOY_AWS_EC2.md](docs/DEPLOY_AWS_EC2.md) walks through putting the dashboard online on an AWS EC2 server with a free DuckDNS name and HTTPS, in read-only mode for visitors.
+
 ## Quick start
 
 ```bash

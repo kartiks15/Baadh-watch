@@ -1,0 +1,25 @@
+# Baadhi Watch on a server: the FastAPI app, which also serves the built dashboard (frontend/dist).
+# Install: sudo cp deploy/baadhi-watch.service /etc/systemd/system/ && sudo systemctl enable --now baadhi-watch
+# Guide: docs/DEPLOY_AWS_EC2.md
+
+[Unit]
+Description=Baadhi Watch flood dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/baadhi-watch/backend
+Environment=PYTHONIOENCODING=utf-8
+# Visitors can open saved runs but cannot start, cancel or delete runs. Set to 0 and restart to allow new runs.
+# A value here wins over the same key in .env.
+Environment=READ_ONLY=1
+# Exactly one worker: the run lock, the queue and active runs live inside this process.
+ExecStart=/home/ubuntu/baadhi-watch/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
