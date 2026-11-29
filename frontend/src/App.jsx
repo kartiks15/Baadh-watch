@@ -1,35 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import maplibregl from 'maplibre-gl'
 import { marked } from 'marked'
+import {
+  API, COLOR, LABEL, RASTERS, STATUS_COLOR, STATUS_LABEL, VECTORS, addRunLayers, bboxFC, clearRunLayers, createMap, layerIds,
+  loadTour, set3D, setBase,
+} from './map3d'
+import Tour from './Tour'
 
-const API = '/api'
-const STATUS_COLOR = { cut_off: '#ef4444', detour: '#f59e0b', connected: '#22c55e', no_road_pre: '#94a3b8' }
-const STATUS_LABEL = { cut_off: 'Cut off', detour: 'Long detour', connected: 'Connected', no_road_pre: 'No road before' }
-const RASTERS = [
-  ['emsr927_agreement', 'Agreement with EMSR927'],
-  ['s2_after', 'Optical after'],
-  ['s2_before', 'Optical before'],
-  ['s1_change', 'Radar change'],
-  ['s1_after', 'Radar after'],
-  ['s1_before', 'Radar before'],
-  ['valley', 'Flood-reachable zone'],
-]
-const VECTORS = [
-  ['flood', 'Flood & debris'],
-  ['buildings_affected', 'Buildings hit'],
-  ['roads_blocked', 'Blocked roads'],
-  ['bridges', 'Bridges'],
-  ['settlements', 'Villages'],
-  ['targets', 'Towns & hospitals'],
-  ['breaks', 'Road break points'],
-  ['roads', 'Road network'],
-]
 const LAYER_GROUPS = [
   ['Impact', VECTORS.map(([k]) => k)],
   ['Satellite imagery', ['s2_after', 's2_before', 's1_change', 's1_after', 's1_before', 'valley']],
   ['Validation', ['emsr927_agreement']],
 ]
-const LABEL = Object.fromEntries([...RASTERS, ...VECTORS])
 const STEPS = [
   ['scenes', 'Finding satellite passes'], ['osm', 'Pre-flood map data'], ['terrain', 'Terrain & flood zone'],
   ['radar', 'Radar images'], ['optical', 'Optical images'], ['detect', 'Detecting flood & debris'],
@@ -69,32 +51,18 @@ export default function App() {
   const [cardOpen, setCardOpen] = useState(true)
   const [drawerOpen, setDrawerOpen] = useState(true)
   const [panel, setPanel] = useState(null) // 'layers' | 'history' | 'system'
+  const [is3D, setIs3D] = useState(false)
+  const [base, setBaseState] = useState('satellite')
+  const [tour, setTour] = useState(null) // stops while the guided tour runs
+  const savedVisible = useRef(null)
 
   const running = state && ACTIVE.includes(state.status)
   const caseStudy = health?.case_study || DEFAULT_CASE
+  const readOnly = Boolean(health?.read_only)
 
   // ------------------------------------------------------------------ map
   useEffect(() => {
-    const m = new maplibregl.Map({
-      container: mapEl.current,
-      style: {
-        version: 8,
-        glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
-        sources: {
-          base: { type: 'raster', tiles: ['a', 'b', 'c'].map((s) => `https://${s}.tile.opentopomap.org/{z}/{x}/{y}.png`),
-            tileSize: 256, maxzoom: 17, attribution: 'Basemap (display only): © OpenStreetMap contributors, SRTM · © OpenTopoMap (CC-BY-SA)' },
-          aoi: { type: 'geojson', data: emptyFC() },
-          trace: { type: 'geojson', data: emptyFC() },
-        },
-        layers: [
-          { id: 'base', type: 'raster', source: 'base', paint: { 'raster-saturation': -0.45, 'raster-contrast': -0.08 } },
-          { id: 'aoi-fill', type: 'fill', source: 'aoi', paint: { 'fill-color': '#4f8cff', 'fill-opacity': 0.06 } },
-          { id: 'aoi', type: 'line', source: 'aoi', paint: { 'line-color': '#2f6bff', 'line-width': 2, 'line-dasharray': [3, 2] } },
-        ],
-      },
-      center: [85.2, 28.04], zoom: 9.2, attributionControl: { compact: true },
-    })
-    m.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'bottom-right')
+    const m = createMap(mapEl.current, { center: [85.2, 28.04], zoom: 9.2, base: 'satellite' })
     m.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right')
     map.current = m
     if (new URLSearchParams(window.location.search).has('debug')) window.__bwMap = m
@@ -143,6 +111,15 @@ export default function App() {
   useEffect(() => {
     getJSON(`${API}/health`).then(setHealth).catch((e) => setError(`The API is not reachable: ${e.message}`))
     refreshRuns()
+    document.title = 'Baadhi Watch: live map'
+    // #/map?run=<id> opens a saved run (links from the story page)
+    const rid = new URLSearchParams(window.location.hash.split('?')[1] || '').get('run')
+    if (rid && /^[a-z0-9]+$/i.test(rid)) {
+      getJSON(`${API}/runs/${rid}`).then((r) => {
+        if (r.state?.bbox) { setBbox(r.state.bbox); setDate(r.state.event_date) }
+        setRunId(rid)
+      }).catch(() => {})
+    }
   }, [refreshRuns])
 
   const anyActive = runs.some((r) => ACTIVE.includes(r.status))
@@ -263,7 +240,24 @@ export default function App() {
     return () => { m.off('click', click) }
   }, [tracing, runId])
 
-  const flyTo = (lon, lat) => map.current?.flyTo({ center: [lon, lat], zoom: 13.5, duration: 900 })
+  // 3D terrain, basemap and the guided tour
+  const toggle3D = () => { const on = !is3D; set3D(map.current, on); setIs3D(on) }
+  const switchBase = () => { const b = base === 'satellite' ? 'topo' : 'satellite'; setBase(map.current, b); setBaseState(b) }
+  useEffect(() => { if (drawing && is3D) { set3D(map.current, false); setIs3D(false) } }, [drawing, is3D])
+  const startTour = async () => {
+    if (!summary || !runId) return
+    setPanel(null)
+    if (!is3D) { set3D(map.current, true, { animate: false }); setIs3D(true) }
+    try {
+      const stops = await loadTour(runId, summary, runTitle(summary.bbox, caseStudy))
+      savedVisible.current = visible
+      setTour(stops)
+    } catch (e) { setError(e.message) }
+  }
+  const tourLayers = (ids) => setVisible(Object.fromEntries(Object.keys(LABEL).map((k) => [k, ids.includes(k)])))
+  const endTour = () => { setTour(null); if (savedVisible.current) setVisible(savedVisible.current) }
+
+  const flyTo = (lon, lat) => map.current?.flyTo({ center: [lon, lat], zoom: 13.5, pitch: is3D ? 60 : 0, duration: 900 })
   const showDrawer = Boolean(summary)
   const title = runTitle(summary?.bbox || bbox, caseStudy)
 
@@ -272,11 +266,11 @@ export default function App() {
       <main className={`map ${drawing || tracing ? 'picking' : ''}`}><div ref={mapEl} className="map-canvas" /></main>
       {(drawing || tracing) && <div className="hint glass">{drawing ? 'Click and drag on the map to draw the area' : 'Click a point upstream to trace the flood path'}<button className="link" onClick={() => { setDrawing(false); setTracing(false) }}>Cancel</button></div>}
 
-      <header className="topbar glass">
-        <div className="brand">
+      <header className="topbar">
+        <a className="brand" href="#/" title="Back to the story">
           <Logo />
-          <div><h1>Baadhi Watch</h1><span>Flood damage from space</span></div>
-        </div>
+          <div><h1>Baadhi Watch</h1><span>Live map</span></div>
+        </a>
         {summary && <div className="run-pill"><span className="dot live" />{runTitle(summary.bbox, caseStudy)}<span className="sep">·</span>{fmtDate(summary.event_date)}</div>}
         <div className="top-actions">
           <button className={`ghost ${panel === 'history' ? 'on' : ''}`} onClick={() => setPanel(panel === 'history' ? null : 'history')}>
@@ -299,11 +293,12 @@ export default function App() {
         ) : (
           <AnalyseForm bbox={bbox} setBbox={setBbox} date={date} setDate={setDate} drawing={drawing} setDrawing={setDrawing}
             onCaseStudy={() => { if (caseStudy) { setBbox(caseStudy.bbox); setDate(caseStudy.event_date) } }}
-            onRun={() => start()} error={error} />
+            onRun={() => start()} error={error} readOnly={readOnly} />
         ))}
       </section>
 
-      {!summary && !running && !runId && <Welcome onCaseStudy={openCaseStudy} onDraw={() => { setDrawing(true); setCardOpen(true) }} />}
+      {!summary && !running && !runId && <Welcome readOnly={readOnly} onCaseStudy={openCaseStudy} onHistory={() => setPanel('history')}
+        onDraw={() => { setDrawing(true); setCardOpen(true) }} />}
 
       {showDrawer && (drawerOpen ? (
         <aside className="drawer glass">
@@ -325,15 +320,18 @@ export default function App() {
         <button className="drawer-tab glass" onClick={() => setDrawerOpen(true)}><Icon name="left" />Results</button>
       ))}
 
-      {summary && (
-        <div className="map-tools">
-          <button className={`fab glass ${panel === 'layers' ? 'on' : ''}`} onClick={() => setPanel(panel === 'layers' ? null : 'layers')}><Icon name="layers" />Layers</button>
-          <Legend />
-          {panel === 'layers' && <LayersPanel visible={visible} setVisible={setVisible} opacity={opacity} setOpacity={setOpacity} onClose={() => setPanel(null)} />}
-        </div>
-      )}
+      <div className="map-tools">
+        {summary && !tour && <button className="fab tour-btn" onClick={startTour}><Icon name="play" />Tour</button>}
+        <button className={`fab ${is3D ? 'on' : ''}`} onClick={toggle3D} aria-pressed={is3D} title="Tilt the map over the terrain"><Icon name="mountain" />3D</button>
+        <button className="fab" onClick={switchBase} title="Switch basemap">{base === 'satellite' ? 'Topo map' : 'Satellite'}</button>
+        {summary && <button className={`fab ${panel === 'layers' ? 'on' : ''}`} onClick={() => setPanel(panel === 'layers' ? null : 'layers')}><Icon name="layers" />Layers</button>}
+        {summary && <Legend />}
+        {summary && panel === 'layers' && <LayersPanel visible={visible} setVisible={setVisible} opacity={opacity} setOpacity={setOpacity} onClose={() => setPanel(null)} />}
+      </div>
+      {tour && <Tour map={map.current} stops={tour} onLayers={tourLayers} onClose={endTour}
+        padding={fitPadding(map.current, 40, drawerOpen ? 460 : 40)} />}
 
-      {panel === 'history' && <History runs={runs} caseStudy={caseStudy} currentId={runId} onOpen={openRun} onCancel={cancelRun} onDelete={deleteRun} onClose={() => setPanel(null)} />}
+      {panel === 'history' && <History runs={runs} caseStudy={caseStudy} currentId={runId} readOnly={readOnly} onOpen={openRun} onCancel={cancelRun} onDelete={deleteRun} onClose={() => setPanel(null)} />}
 
       <footer className="attrib">Contains modified Copernicus Sentinel data 2026 · Copernicus WorldDEM-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the EU and ESA · © OpenStreetMap contributors · Educational prototype, not an operational tool</footer>
       <span className="sr-only">{title}</span>
@@ -342,7 +340,7 @@ export default function App() {
 }
 
 // ------------------------------------------------------------------ left card
-function AnalyseForm({ bbox, setBbox, date, setDate, drawing, setDrawing, onCaseStudy, onRun, error }) {
+function AnalyseForm({ bbox, setBbox, date, setDate, drawing, setDrawing, onCaseStudy, onRun, error, readOnly }) {
   const [edit, setEdit] = useState(false)
   const [kx, ky] = areaKm(bbox)
   const tooBig = bbox[2] - bbox[0] > 1 || bbox[3] - bbox[1] > 1
@@ -372,9 +370,11 @@ function AnalyseForm({ bbox, setBbox, date, setDate, drawing, setDrawing, onCase
         <input id="flood-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
       </div>
       {tooBig && <p className="note warn">Areas larger than 1° (about 100 km) are not supported.</p>}
-      <button className="primary" disabled={tooBig} onClick={onRun}>Run analysis</button>
+      <button className="primary" disabled={tooBig} onClick={onRun}>{readOnly ? 'Open saved run' : 'Run analysis'}</button>
       {error && <p className="note bad">{error}</p>}
-      <p className="note">Uses Sentinel-1 radar, Sentinel-2 optical, the Copernicus DEM and pre-flood OpenStreetMap. New areas take a few minutes; finished runs open instantly.</p>
+      <p className="note">{readOnly
+        ? 'This public demo opens saved runs only: the Trishuli case study and the floods in History. New areas run on your own copy of Baadhi Watch.'
+        : 'Uses Sentinel-1 radar, Sentinel-2 optical, the Copernicus DEM and pre-flood OpenStreetMap. New areas take a few minutes; finished runs open instantly.'}</p>
     </div>
   )
 }
@@ -409,19 +409,18 @@ function Progress({ state, queuePos, onCancel }) {
   )
 }
 
-function Welcome({ onCaseStudy, onDraw }) {
+function Welcome({ onCaseStudy, onDraw, onHistory, readOnly }) {
   return (
     <section className="welcome glass">
-      <div className="eyebrow">Track B · Mapping flood damage from space</div>
-      <h2>See where a flood hit and who is cut off, from free satellite data.</h2>
+      <h2>See where a flood hit and who it cut off, from free satellite data.</h2>
       <ul className="features">
-        <li><span className="fi" style={{ '--c': '#4f8cff' }}><Icon name="satellite" /></span><div><b>Where did it hit?</b><span>Radar sees through monsoon cloud; AI and optical change confirm it.</span></div></li>
-        <li><span className="fi" style={{ '--c': '#f59e0b' }}><Icon name="home" /></span><div><b>What was damaged?</b><span>Buildings, roads and bridges from the pre-flood map.</span></div></li>
-        <li><span className="fi" style={{ '--c': '#ef4444' }}><Icon name="route" /></span><div><b>Who is cut off?</b><span>Villages that lost their road to a town or hospital, ranked by people.</span></div></li>
+        <li><span className="fi" style={{ '--c': COLOR.water }}><Icon name="satellite" /></span><div><b>Where did it hit?</b><span>Radar sees through monsoon cloud; AI and optical change confirm it.</span></div></li>
+        <li><span className="fi" style={{ '--c': '#b08a00' }}><Icon name="home" /></span><div><b>What was damaged?</b><span>Buildings, roads and bridges from the pre-flood map.</span></div></li>
+        <li><span className="fi" style={{ '--c': COLOR.cut }}><Icon name="route" /></span><div><b>Who is cut off?</b><span>Villages that lost their road to a town or hospital, ranked by people.</span></div></li>
       </ul>
       <div className="btn-row">
         <button className="primary" onClick={onCaseStudy}>Open Trishuli case study</button>
-        <button onClick={onDraw}>Draw your own area</button>
+        {readOnly ? <button onClick={onHistory}>Other saved floods</button> : <button onClick={onDraw}>Draw your own area</button>}
       </div>
     </section>
   )
@@ -457,7 +456,7 @@ function Overview({ s, runId, flyTo }) {
               <button onClick={() => flyTo(r.lon, r.lat)}>
                 <span className="rank" style={{ '--c': STATUS_COLOR[r.status] }}>{i + 1}</span>
                 <span className="v-main"><b>{r.name_en || r.name}</b>
-                  <span>{r.cause ? `Road breaks ${r.cause.km_along_route} km away${r.cause.bridge ? ' · bridge' : ''}` : STATUS_LABEL[r.status]}{r.name_en && r.name !== r.name_en ? ` · ${r.name}` : ''}</span></span>
+                  <span>{r.cause ? `${r.cause.km_along_route ? `Road breaks ${r.cause.km_along_route} km away` : 'Road cut at the village'}${r.cause.bridge ? ' · bridge' : ''}` : STATUS_LABEL[r.status]}{r.name_en && r.name !== r.name_en ? ` · ${r.name}` : ''}</span></span>
                 <span className="v-people"><b>{fmt(r.est_people)}</b><span>people</span></span>
               </button>
             </li>
@@ -656,7 +655,7 @@ function LayersPanel({ visible, setVisible, opacity, setOpacity, onClose }) {
   )
 }
 
-function History({ runs, caseStudy, currentId, onOpen, onCancel, onDelete, onClose }) {
+function History({ runs, caseStudy, currentId, readOnly, onOpen, onCancel, onDelete, onClose }) {
   return (
     <div className="modal-wrap" onClick={onClose}>
       <div className="modal glass" onClick={(e) => e.stopPropagation()}>
@@ -679,7 +678,7 @@ function History({ runs, caseStudy, currentId, onOpen, onCancel, onDelete, onClo
                 <span className={`status ${r.status}`}>{r.status}</span>
                 <div className="run-actions">
                   <button onClick={() => onOpen(r)}>{r.status === 'done' ? 'Open' : active ? 'View' : 'Run again'}</button>
-                  {active ? <button onClick={() => onCancel(r.id)}>Cancel</button> : <button className="danger" onClick={() => onDelete(r.id)} title="Delete run"><Icon name="trash" /></button>}
+                  {!readOnly && (active ? <button onClick={() => onCancel(r.id)}>Cancel</button> : <button className="danger" onClick={() => onDelete(r.id)} title="Delete run"><Icon name="trash" /></button>)}
                 </div>
               </li>
             )
@@ -706,7 +705,7 @@ function SystemStatus({ health }) {
 }
 
 function Legend() {
-  const items = [['#3b82f6', 'Flood water', 'sq'], ['#c2702e', 'Debris', 'sq'], ['#ef4444', 'Blocked road', 'ln'],
+  const items = [[COLOR.water, 'Flood water', 'sq'], [COLOR.debris, 'Debris', 'sq'], [COLOR.cut, 'Blocked road', 'ln'],
     [STATUS_COLOR.cut_off, 'Cut off', 'ci'], [STATUS_COLOR.detour, 'Detour', 'ci'], [STATUS_COLOR.connected, 'Connected', 'ci']]
   return <div className="legend glass">{items.map(([c, l, t]) => <span key={l}><i className={t} style={{ background: c }} />{l}</span>)}</div>
 }
@@ -721,11 +720,9 @@ function Seg({ value, onChange, options, disabled = [] }) {
 
 function Logo() {
   return (
-    <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
-      <rect width="32" height="32" rx="9" fill="url(#lg)" />
-      <defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#2f6bff" /><stop offset="1" stopColor="#13b5c8" /></linearGradient></defs>
-      <path d="M5 20c3-3 6 3 9 0s6 3 9 0 4-1.5 4-1.5V25H5z" fill="#fff" opacity=".95" />
-      <circle cx="22" cy="10" r="3.2" fill="#ffd166" />
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M2 15c3-3 5 3 8 0s5 3 8 0 4-1 4-1v8H2z" fill="currentColor" />
+      <circle cx="17" cy="6" r="3" fill="#ffd60a" />
     </svg>
   )
 }
@@ -746,17 +743,14 @@ const PATHS = {
   send: 'M4 12l16-8-6 16-2-7z',
   trash: 'M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3',
   x: 'M6 6l12 12M18 6L6 18', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', left: 'M15 6l-6 6 6 6', right: 'M9 6l6 6-6 6',
+  play: 'M7 5l12 7-12 7z', mountain: 'M3 19l6-10 4 6 3-4 5 8z',
 }
 function Icon({ name }) {
   return <svg className="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={PATHS[name]} /></svg>
 }
 
 // ------------------------------------------------------------------ helpers
-function emptyFC() { return { type: 'FeatureCollection', features: [] } }
 function norm(a, b) { return [Math.min(a.lng, b.lng), Math.min(a.lat, b.lat), Math.max(a.lng, b.lng), Math.max(a.lat, b.lat)] }
-function bboxFC([w, s, e, n]) {
-  return { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] } }] }
-}
 function fitPadding(m, left, right) {
   // leave room for the floating panels on wide screens; on narrow screens the panels sit below the map
   const wide = m.getCanvas().clientWidth > 1000 && m.getCanvas().clientHeight > 500
@@ -773,51 +767,4 @@ function runTitle(bbox, caseStudy) {
 }
 function fmtDate(d) {
   return new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
-}
-function layerIds(id) {
-  if (RASTERS.some(([r]) => r === id)) return [`r-${id}`]
-  if (id === 'settlements') return ['v-settlements', 'v-settlements-label']
-  if (id === 'targets') return ['v-targets', 'v-targets-label']
-  if (id === 'flood') return ['v-flood', 'v-flood-line']
-  return [`v-${id}`]
-}
-function clearRunLayers(m) {
-  if (!m?.getStyle()) return
-  for (const lid of m.getStyle().layers.map((l) => l.id)) if (/^(r-|v-|t-)/.test(lid)) m.removeLayer(lid)
-  for (const sid of Object.keys(m.getStyle().sources)) if (sid.startsWith('src-')) m.removeSource(sid)
-}
-function addRunLayers(m, s, visible, opacity) {
-  const base = `${API}/runs/${s.id}/files/`
-  clearRunLayers(m)
-  const vis = (id) => (visible[id] ? 'visible' : 'none')
-  for (const [id] of [...RASTERS].reverse()) {
-    m.addSource(`src-${id}`, { type: 'image', url: base + `${id}.png`, coordinates: s.grid.corners })
-    m.addLayer({ id: `r-${id}`, type: 'raster', source: `src-${id}`, layout: { visibility: vis(id) }, paint: { 'raster-opacity': opacity, 'raster-fade-duration': 0 } })
-  }
-  const gj = (id) => m.addSource(`src-${id}`, { type: 'geojson', data: base + `${id}.geojson` })
-  ;['roads', 'flood', 'buildings_affected', 'roads_blocked', 'bridges', 'breaks', 'targets', 'settlements'].forEach(gj)
-  m.addLayer({ id: 'v-roads', type: 'line', source: 'src-roads', layout: { visibility: vis('roads') }, paint: { 'line-color': '#334155', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 0.5, 14, 2], 'line-opacity': 0.6 } })
-  m.addLayer({ id: 'v-flood', type: 'fill', source: 'src-flood', layout: { visibility: vis('flood') }, paint: {
-    'fill-color': ['match', ['get', 'class'], 'water', '#3b82f6', '#c2702e'],
-    'fill-opacity': ['match', ['get', 'confidence'], 'high', 0.72, 'medium', 0.55, 0.35] } })
-  m.addLayer({ id: 'v-flood-line', type: 'line', source: 'src-flood', layout: { visibility: vis('flood') }, paint: { 'line-color': ['match', ['get', 'class'], 'water', '#1d4ed8', '#8a4513'], 'line-width': 0.8 } })
-  m.addLayer({ id: 'v-buildings_affected', type: 'fill', source: 'src-buildings_affected', layout: { visibility: vis('buildings_affected') }, paint: {
-    'fill-color': ['match', ['get', 'status'], 'in_water', '#1e3a8a', 'in_debris', '#7c2d12', '#f97316'], 'fill-opacity': 0.9 } })
-  m.addLayer({ id: 'v-roads_blocked', type: 'line', source: 'src-roads_blocked', layout: { visibility: vis('roads_blocked'), 'line-cap': 'round' }, paint: { 'line-color': '#ef4444', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 2.5, 14, 6] } })
-  m.addLayer({ id: 'v-bridges', type: 'line', source: 'src-bridges', layout: { visibility: vis('bridges') }, paint: {
-    'line-color': ['match', ['get', 'status'], 'likely_damaged', '#ef4444', '#0f172a'], 'line-width': 6, 'line-dasharray': [1, 0.6] } })
-  m.addLayer({ id: 'v-breaks', type: 'circle', source: 'src-breaks', layout: { visibility: vis('breaks') }, paint: { 'circle-radius': 5, 'circle-color': '#fff', 'circle-stroke-color': '#ef4444', 'circle-stroke-width': 3 } })
-  m.addLayer({ id: 'v-targets', type: 'circle', source: 'src-targets', layout: { visibility: vis('targets') }, paint: { 'circle-radius': 7, 'circle-color': ['match', ['get', 'kind'], 'hospital', '#e11d48', '#0f172a'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } })
-  m.addLayer({ id: 'v-targets-label', type: 'symbol', source: 'src-targets', minzoom: 10, layout: { visibility: vis('targets'), 'text-field': ['concat', ['match', ['get', 'kind'], 'hospital', '✚ ', ''], ['get', 'name']], 'text-size': 11, 'text-offset': [0, 1.2], 'text-anchor': 'top', 'text-font': ['Noto Sans Regular'] }, paint: { 'text-color': '#0f172a', 'text-halo-color': '#fff', 'text-halo-width': 1.5 } })
-  const affected = ['in', ['get', 'status'], ['literal', ['cut_off', 'detour']]]
-  m.addLayer({ id: 'v-settlements', type: 'circle', source: 'src-settlements', layout: { visibility: vis('settlements'), 'circle-sort-key': ['case', affected, 1, 0] }, paint: {
-    'circle-radius': ['case', affected, ['interpolate', ['linear'], ['get', 'est_people'], 0, 5, 500, 8, 3000, 13], 3.5],
-    'circle-color': ['match', ['get', 'status'], 'cut_off', STATUS_COLOR.cut_off, 'detour', STATUS_COLOR.detour, 'connected', STATUS_COLOR.connected, STATUS_COLOR.no_road_pre],
-    'circle-opacity': ['case', affected, 1, 0.55],
-    'circle-stroke-color': '#fff', 'circle-stroke-width': ['case', affected, 2, 0.8], 'circle-stroke-opacity': ['case', affected, 1, 0.6] } })
-  m.addLayer({ id: 'v-settlements-label', type: 'symbol', source: 'src-settlements', minzoom: 10.5, filter: ['in', ['get', 'status'], ['literal', ['cut_off', 'detour']]], layout: { visibility: vis('settlements'), 'text-field': ['coalesce', ['get', 'name_en'], ['get', 'name']], 'text-size': 11, 'text-offset': [0, 1], 'text-anchor': 'top', 'text-font': ['Noto Sans Regular'] }, paint: { 'text-color': '#0f172a', 'text-halo-color': '#fff', 'text-halo-width': 1.4 } })
-  if (!m.getLayer('t-trace')) {
-    m.addLayer({ id: 't-trace', type: 'line', source: 'trace', filter: ['==', '$type', 'LineString'], paint: { 'line-color': '#8b5cf6', 'line-width': 4 } })
-    m.addLayer({ id: 't-trace-pts', type: 'circle', source: 'trace', filter: ['==', '$type', 'Point'], paint: { 'circle-radius': 6, 'circle-color': '#8b5cf6', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } })
-  }
 }

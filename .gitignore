@@ -15,3 +15,6 @@ __pycache__/
 node_modules/
 frontend/dist/
 .ipynb_checkpoints/
+
+# design-skill working files
+.taste-skill/

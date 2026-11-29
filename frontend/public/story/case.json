@@ -1,0 +1,319 @@
+{
+ "run_id": "3014ddb4f134",
+ "bbox": [
+  84.93,
+  27.78,
+  85.45,
+  28.3
+ ],
+ "event_date": "2026-08-26",
+ "passes": 6,
+ "radar": [
+  "S1D 2026-08-28 12:21 UTC, track 85 ascending",
+  "S1D 2026-09-05 00:18 UTC, track 19 descending"
+ ],
+ "s2_note": "before 2026-08-12, 2026-08-04, 2026-07-23; after 2026-08-27; 31.7% of area clear in both",
+ "osm_snapshot": "2026-08-01",
+ "counts": {
+  "cut_off": 37,
+  "detour": 10,
+  "connected": 127,
+  "no_road_pre": 82,
+  "people_cut_off": 16426,
+  "hospital_access_lost": 38,
+  "targets": 263,
+  "hospitals": 240
+ },
+ "detect": {
+  "affected_ha": 3324.5,
+  "water_ha": 612.4,
+  "debris_ha": 2712.1,
+  "high_conf_ha": 1108.6
+ },
+ "buildings": {
+  "in_water": 407,
+  "in_debris": 3613,
+  "at_risk": 2087,
+  "ok": 186582,
+  "total": 192689
+ },
+ "bridges": {
+  "total": 151,
+  "likely_damaged": 59
+ },
+ "roads_km": 152.0,
+ "eval": {
+  "extent": {
+   "iou": 0.708,
+   "precision": 0.804,
+   "recall": 0.856,
+   "f1": 0.829,
+   "ours_ha": 1682.6,
+   "ems_ha": 1580.9,
+   "both_ha": 1352.8
+  },
+  "extent_2px_tolerance": {
+   "precision": 0.902,
+   "recall": 0.951
+  },
+  "buildings": {
+   "ems_damaged_or_destroyed": 4685,
+   "inside_our_affected_area": 4503,
+   "recall": 0.961,
+   "our_buildings_hit": 4020
+  },
+  "roads": {
+   "ems_affected_km": 91.76,
+   "our_blocked_km": 100.02,
+   "our_blocked_km_matching_ems": 74.58
+  }
+ },
+ "model": {
+  "test": {
+   "iou_water": 0.6629,
+   "f1_water": 0.7973,
+   "precision": 0.7776,
+   "recall": 0.8181,
+   "accuracy": 0.948,
+   "chips": 90
+  },
+  "bolivia": {
+   "iou_water": 0.6573,
+   "f1_water": 0.7932,
+   "precision": 0.7717,
+   "recall": 0.8159,
+   "accuracy": 0.9325,
+   "chips": 15
+  }
+ },
+ "board": [
+  {
+   "name": "आमाछोदिङ्मो",
+   "name_en": "Aamachhodingmo",
+   "place": "village",
+   "est_people": 1487,
+   "status": "cut_off",
+   "pre_km": 28.3,
+   "post_km": null,
+   "nearest": "Rasuwa District Hospital",
+   "hospital_pre_km": 28.3,
+   "hospital_lost": true,
+   "lon": 85.313093,
+   "lat": 28.170578,
+   "cause": {
+    "road": "Pasang Lhamu Highway",
+    "km_along_route": 12.6,
+    "bridge": false
+   }
+  },
+  {
+   "name": "देवीघाट",
+   "name_en": "Devighat",
+   "place": "hamlet",
+   "est_people": 1364,
+   "status": "cut_off",
+   "pre_km": 5.7,
+   "post_km": null,
+   "nearest": "बिदुर",
+   "hospital_pre_km": 6.1,
+   "hospital_lost": true,
+   "lon": 85.110063,
+   "lat": 27.860032,
+   "cause": {
+    "road": "",
+    "km_along_route": 0.0,
+    "bridge": false
+   }
+  },
+  {
+   "name": "बेत्रावती",
+   "name_en": "Betrawati",
+   "place": "hamlet",
+   "est_people": 977,
+   "status": "cut_off",
+   "pre_km": 10.6,
+   "post_km": null,
+   "nearest": "Hospital",
+   "hospital_pre_km": 10.6,
+   "hospital_lost": true,
+   "lon": 85.185953,
+   "lat": 27.973108,
+   "cause": {
+    "road": "Pasang Lhamu Highway",
+    "km_along_route": 0.0,
+    "bridge": false
+   }
+  },
+  {
+   "name": "भैंसे",
+   "name_en": "Bhainse",
+   "place": "hamlet",
+   "est_people": 972,
+   "status": "cut_off",
+   "pre_km": 8.4,
+   "post_km": null,
+   "nearest": "Hospital",
+   "hospital_pre_km": 8.4,
+   "hospital_lost": true,
+   "lon": 85.170331,
+   "lat": 27.960367,
+   "cause": {
+    "road": "Pasang Lhamu Highway",
+    "km_along_route": 0.0,
+    "bridge": false
+   }
+  },
+  {
+   "name": "आदमघाट",
+   "name_en": "Adamghat",
+   "place": "hamlet",
+   "est_people": 823,
+   "status": "cut_off",
+   "pre_km": 7.8,
+   "post_km": null,
+   "nearest": "Hospital",
+   "hospital_pre_km": 7.8,
+   "hospital_lost": true,
+   "lon": 84.942947,
+   "lat": 27.806968,
+   "cause": {
+    "road": "",
+    "km_along_route": 0.0,
+    "bridge": false
+   }
+  },
+  {
+   "name": "नौविसे फाँट",
+   "name_en": "Naubisephat",
+   "place": "hamlet",
+   "est_people": 823,
+   "status": "cut_off",
+   "pre_km": 9.4,
+   "post_km": null,
+   "nearest": "Hospital",
+   "hospital_pre_km": 9.4,
+   "hospital_lost": true,
+   "lon": 85.182562,
+   "lat": 27.984691,
+   "cause": {
+    "road": "NH42",
+    "km_along_route": 0.0,
+    "bridge": false
+   }
+  },
+  {
+   "name": "ठुलो भार्खु",
+   "name_en": "Sano Bharkhu",
+   "place": "hamlet",
+   "est_people": 739,
+   "status": "cut_off",
+   "pre_km": 7.2,
+   "post_km": null,
+   "nearest": "Rasuwa District Hospital",
+   "hospital_pre_km": 7.2,
+   "hospital_lost": true,
+   "lon": 85.31212,
+   "lat": 28.129782,
+   "cause": {
+    "road": "Pasang Lhamu Highway",
+    "km_along_route": 3.2,
+    "bridge": false
+   }
+  },
+  {
+   "name": "ग्रे",
+   "name_en": "Gre",
+   "place": "hamlet",
+   "est_people": 717,
+   "status": "cut_off",
+   "pre_km": 40.8,
+   "post_km": null,
+   "nearest": "Rasuwa District Hospital",
+   "hospital_pre_km": 40.8,
+   "hospital_lost": true,
+   "lon": 85.295571,
+   "lat": 28.142498,
+   "cause": {
+    "road": "Pasang Lhamu Highway",
+    "km_along_route": 25.1,
+    "bridge": false
+   }
+  },
+  {
+   "name": "तेटाङचेट",
+   "name_en": "Tetanchet",
+   "place": "hamlet",
+   "est_people": 673,
+   "status": "cut_off",
+   "pre_km": 37.8,
+   "post_km": null,
+   "nearest": "Rasuwa District Hospital",
+   "hospital_pre_km": 37.8,
+   "hospital_lost": true,
+   "lon": 85.281444,
+   "lat": 28.21507,
+   "cause": {
+    "road": "",
+    "km_along_route": 7.3,
+    "bridge": false
+   }
+  },
+  {
+   "name": "लिङलिङ",
+   "name_en": "Lingling",
+   "place": "hamlet",
+   "est_people": 563,
+   "status": "cut_off",
+   "pre_km": 22.6,
+   "post_km": null,
+   "nearest": "Rasuwa District Hospital",
+   "hospital_pre_km": 22.6,
+   "hospital_lost": true,
+   "lon": 85.357696,
+   "lat": 28.210855,
+   "cause": {
+    "road": "NH42",
+    "km_along_route": 1.1,
+    "bridge": false
+   }
+  },
+  {
+   "name": "बर्रे",
+   "name_en": "Barre",
+   "place": "hamlet",
+   "est_people": 559,
+   "status": "cut_off",
+   "pre_km": 22.7,
+   "post_km": null,
+   "nearest": "Katunje Health Post",
+   "hospital_pre_km": 22.7,
+   "hospital_lost": true,
+   "lon": 84.979186,
+   "lat": 28.075504,
+   "cause": {
+    "road": "30DR013",
+    "km_along_route": 5.8,
+    "bridge": false
+   }
+  },
+  {
+   "name": "महेश-दोभान",
+   "name_en": "MaheshDovan",
+   "place": "hamlet",
+   "est_people": 537,
+   "status": "cut_off",
+   "pre_km": 2.7,
+   "post_km": null,
+   "nearest": "गल्छी",
+   "hospital_pre_km": 12.9,
+   "hospital_lost": true,
+   "lon": 84.980042,
+   "lat": 27.801045,
+   "cause": {
+    "road": "",
+    "km_along_route": 0.0,
+    "bridge": false
+   }
+  }
+ ]
+}
